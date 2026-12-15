@@ -1,3 +1,5 @@
+import PropTypes from 'prop-types';
+
 export default function Log({ turns }) {
   return (
     <ol id='player-log'>
@@ -9,3 +11,10 @@ export default function Log({ turns }) {
     </ol>
   );
 }
+
+Log.propTypes = {
+  turns: PropTypes.arrayOf(PropTypes.shape({
+    player: PropTypes.string.isRequired,
+    square: PropTypes.shape({ row: PropTypes.number.isRequired, col: PropTypes.number.isRequired }).isRequired,
+  })).isRequired,
+};

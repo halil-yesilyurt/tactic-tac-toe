@@ -1,9 +1,5 @@
 @import url('https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,100..900;1,100..900&family=Sour+Gummy:ital,wght@0,100..900;1,100..900&display=swap');
 
-:root {
-  --bg-image: url('/tactic-tac-toe/assets/tic-tac-toe.png');
-}
-
 * {
   box-sizing: border-box;
   margin: 0;
@@ -317,3 +313,4 @@ ol {
     padding-inline: 2rem;
   }
 }
+

@@ -1,3 +1,5 @@
+import PropTypes from 'prop-types';
+
 export default function GameBoard({ board, onSelectSquare }) {
   return (
     <ol id='game-board'>
@@ -17,3 +19,8 @@ export default function GameBoard({ board, onSelectSquare }) {
     </ol>
   );
 }
+
+GameBoard.propTypes = {
+  board: PropTypes.arrayOf(PropTypes.arrayOf(PropTypes.string)).isRequired,
+  onSelectSquare: PropTypes.func.isRequired,
+};
