@@ -1,0 +1,92 @@
+name: Dependency validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+      - name: Validate change whitespace
+        run: git diff --check origin/main...HEAD
+      - run: npm ci
+      - run: npm audit --audit-level=low
+      - run: npm run lint
+      - run: npm run build
+      - name: Reject tracked dependency installations
+        shell: bash
+        run: test -z "$(git ls-files -- 'node_modules/**' '**/node_modules/**')"
+      - name: Desktop and mobile browser smoke tests
+        shell: bash
+        env:
+          SMOKE_URL: http://127.0.0.1:4173/tactic-tac-toe/
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser-smoke" --no-save --package-lock=false --ignore-scripts playwright@1.66.0
+          "$RUNNER_TEMP/browser-smoke/node_modules/.bin/playwright" install --with-deps chromium
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/browser-smoke/node_modules/playwright"
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/smoke-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl --fail --silent "$SMOKE_URL" > /dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent "$SMOKE_URL" > /dev/null
+          node <<'SMOKE'
+          const assert = require('node:assert/strict');
+          const { chromium } = require(process.env.PLAYWRIGHT_MODULE);
+          (async () => {
+            const browser = await chromium.launch();
+            try {
+              const url = process.env.SMOKE_URL;
+              for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+                const page = await browser.newPage({ viewport });
+                const errors = [];
+                page.on('pageerror', error => errors.push(error.message));
+                await page.goto(url);
+                const cells = page.locator('#game-board button');
+                await cells.first().waitFor();
+                assert.equal(await cells.count(), 9);
+                const image = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg-image').trim());
+                const match = image.match(/^url\(["']?([^"')]+)["']?\)$/);
+                assert.ok(match, 'background image URL is missing');
+                const imageResponse = await page.request.get(new URL(match[1], url).href);
+                assert.ok(imageResponse.ok(), 'background image must load');
+                for (const [i, cell] of [0, 3, 1, 4, 2].entries()) {
+                  await cells.nth(cell).click();
+                  assert.equal(await cells.nth(cell).textContent(), i % 2 === 0 ? 'X' : 'O');
+                  assert.equal(await cells.nth(cell).isDisabled(), true);
+                }
+                await page.locator('#game-over').waitFor();
+                assert.equal(await page.locator('#game-over > p').first().textContent(), 'Player 1 won!');
+                await page.getByRole('button', { name: 'Rematch!' }).click();
+                assert.equal(await cells.nth(0).textContent(), '');
+                for (const cell of [0, 1, 2, 4, 3, 5, 7, 6, 8]) await cells.nth(cell).click();
+                await page.locator('#game-over').waitFor();
+                assert.equal(await page.locator('#game-over > p').first().textContent(), "It's a draw!");
+                await page.getByRole('button', { name: 'Rematch!' }).click();
+                assert.equal(await cells.nth(0).isEnabled(), true);
+                assert.deepEqual(errors, []);
+                console.log('Browser smoke passed:', viewport.width, viewport.height);
+                await page.close();
+              }
+            } finally {
+              await browser.close();
+            }
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          SMOKE
